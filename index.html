@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Mini Shop System - Improved Version</title>
+  <script src="https://cdn.emailjs.com/dist/email.min.js"></script>
+
+  <style>
+    section { display:none; }
+  </style>
+
+  <script>
+    (function(){ emailjs.init("YOUR_EMAILJS_USER_ID"); })();
+
+    let currentUser = localStorage.getItem("currentUser") || "";
+    let stock = JSON.parse(localStorage.getItem("stock")) || {}; 
+    let prices = JSON.parse(localStorage.getItem("prices")) || {}; 
+    let purchaseLog = JSON.parse(localStorage.getItem("purchaseLog")) || [];
+    let shopStatus = localStorage.getItem("shopStatus") || "open";
+
+    window.onload = () => {
+      if(currentUser) loadPanel(currentUser);
+      else show("loginPanel");
+    };
+
+    function show(id){
+      document.querySelectorAll("section").forEach(s=>s.style.display="none");
+      document.getElementById(id).style.display="block";
+    }
+
+    function login(event){
+      event.preventDefault();
+      let userid = document.getElementById("userid").value;
+      let password = document.getElementById("password").value;
+
+      let users = {
+        "mb_ownerrr0099": "hellomb59",
+        "customer009": "hellocustomer59"
+      };
+
+      if(users[userid] && users[userid] === password){
+        currentUser = userid;
+        localStorage.setItem("currentUser", currentUser);
+        show("confirmPanel");
+        document.getElementById("confirmText").innerHTML = `Welcome, ${userid}!`;
+      } else alert("Invalid ID or Password!");
+    }
+
+    function loadPanel(user){
+      if(user==="mb_ownerrr0099"){
+        show("ownerPanel");
+        displayInventory();
+        displayPurchases();
+      } else {
+        show("customerPanel");
+        checkShopStatus();
+        viewInventoryBook();
+        displayCustomerPurchases();
+      }
+    }
+
+    function proceed(){
+      loadPanel(currentUser);
+    }
+
+    function logout(){
+      localStorage.removeItem("currentUser");
+      currentUser = "";
+      show("loginPanel");
+    }
+
+    // ---------------- SHOP STATUS ----------------
+    function setShopStatus(status){
+      shopStatus = status;
+      localStorage.setItem("shopStatus", shopStatus);
+      document.getElementById("shopStatusText").textContent = shopStatus.toUpperCase();
+    }
+
+    function checkShopStatus(){
+      let msgDiv = document.getElementById("shopClosedMessage");
+      if(shopStatus==="closed"){
+        msgDiv.innerHTML = `<p style="color:red;"><b>Shop is closed!</b></p>`;
+        document.getElementById("checkItem").disabled=true;
+      } else {
+        msgDiv.innerHTML = `<p style="color:green;"><b>Shop is open</b></p>`;
+        document.getElementById("checkItem").disabled=false;
+      }
+    }
+
+    // ---------------- OWNER: UPDATE STOCK ----------------
+    function updateStock(event){
+      event.preventDefault();
+      let item = document.getElementById("itemName").value.toLowerCase();
+      let qty = parseInt(document.getElementById("itemQty").value);
+      let price = parseFloat(document.getElementById("itemPrice").value);
+
+      stock[item] = qty;
+      prices[item] = price;
+
+      localStorage.setItem("stock", JSON.stringify(stock));
+      localStorage.setItem("prices", JSON.stringify(prices));
+
+      displayInventory();
+
+      document.getElementById("itemName").value="";
+      document.getElementById("itemQty").value="";
+      document.getElementById("itemPrice").value="";
+    }
+
+    function displayInventory(){
+      let list = document.getElementById("inventoryList");
+      if(!list) return;
+
+      list.innerHTML="";
+      for(let item in stock){
+        let li = document.createElement("li");
+        li.textContent = `${item} - ${stock[item]>0 ? stock[item]+" left":"Out of Stock"} | Price: ₹${prices[item]}`;
+
+        let btn = document.createElement("button");
+        btn.textContent="Set Out of Stock";
+        btn.onclick=()=>{
+          stock[item]=0;
+          localStorage.setItem("stock",JSON.stringify(stock));
+          displayInventory();
+        };
+
+        li.appendChild(document.createElement("br"));
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+    }
+
+    // ---------------- CUSTOMER PANEL ----------------
+    function viewInventoryBook(){
+      let book = document.getElementById("inventoryBook");
+      book.innerHTML="";
+      for(let item in stock){
+        let li=document.createElement("li");
+        li.textContent=`${item} - ${stock[item]>0?stock[item]+" available":"Out of Stock"} | Price: ₹${prices[item]}`;
+        book.appendChild(li);
+      }
+    }
+
+    function checkCustomerStock(event){
+      event.preventDefault();
+      if(shopStatus==="closed"){ alert("Shop closed"); return; }
+
+      let item = document.getElementById("checkItem").value.toLowerCase();
+      document.getElementById("checkItem").value = "";
+
+      if(stock[item]===undefined){ alert("Item not found"); return; }
+      if(stock[item]===0){ alert("Out of stock"); return; }
+
+      let qty = parseInt(prompt(`Available: ${stock[item]}\nPrice: ₹${prices[item]}\nQuantity:`));
+      if(!qty || qty<=0) return;
+      if(qty>stock[item]){ alert("Not enough stock"); return; }
+
+      let mode = prompt("Payment: cash / code").toLowerCase();
+      if(mode==="cash"){
+        logPurchase(item,qty,"cash",prices[item]*qty);
+      } else if(mode==="code"){
+        let code=prompt("Enter free code:");
+        if(code==="free999" || code==="hellomb")
+          logPurchase(item,qty,"code",0);
+        else alert("Invalid code");
+      }
+    }
+
+    // ---------------- PURCHASE LOGGING ----------------
+    function logPurchase(item, qty, mode, total){
+      stock[item]-=qty;
+      localStorage.setItem("stock", JSON.stringify(stock));
+
+      let purchase={
+        customer: currentUser,
+        item: item,
+        quantity: qty,
+        payment: mode,
+        total_price: total,
+        time: new Date().toLocaleString()
+      };
+
+      purchaseLog.push(purchase);
+      localStorage.setItem("purchaseLog", JSON.stringify(purchaseLog));
+
+      displayPurchases();
+      displayCustomerPurchases();
+
+      // emailjs send (left unchanged)
+      emailjs.send("YOUR_SERVICE_ID","YOUR_TEMPLATE_ID",{
+        item_name: item,
+        item_qty: qty,
+        payment_mode: mode,
+        total_price: total,
+        purchase_time: purchase.time
+      });
+    }
+
+    function displayPurchases(){
+      let list=document.getElementById("purchaseList");
+      if(!list) return;
+
+      list.innerHTML="";
+      purchaseLog.forEach(p=>{
+        let li=document.createElement("li");
+        li.textContent=`${p.time}: ${p.customer} bought ${p.quantity} "${p.item}" – ₹${p.total_price}`;
+        list.appendChild(li);
+      });
+    }
+
+    function displayCustomerPurchases(){
+      if(currentUser==="mb_ownerrr0099") return;
+
+      let list=document.getElementById("customerPurchases");
+      if(!list) return;
+
+      list.innerHTML="";
+      purchaseLog.filter(p=>p.customer===currentUser).forEach(p=>{
+        let li=document.createElement("li");
+        li.textContent=`${p.time}: You bought ${p.quantity} "${p.item}" – ₹${p.total_price}`;
+        list.appendChild(li);
+      });
+    }
+  </script>
+</head>
+
+<body>
+
+<section id="loginPanel">
+  <h2>Login Page</h2>
+  <form onsubmit="login(event)">
+    <input id="userid" placeholder="ID" required><br><br>
+    <input type="password" id="password" placeholder="Password" required><br><br>
+    <button type="submit">Login</button>
+  </form>
+</section>
+
+<section id="confirmPanel">
+  <h2 id="confirmText"></h2>
+  <p>Do you want to continue?</p>
+  <button onclick="proceed()">Yes</button>
+  <button onclick="logout()">Logout</button>
+</section>
+
+<section id="ownerPanel">
+  <h2>Owner Panel</h2>
+  <p>Shop: <b id="shopStatusText"></b></p>
+  <button onclick="setShopStatus('open')">Open Shop</button>
+  <button onclick="setShopStatus('closed')">Close Shop</button>
+
+  <h3>Update Stock</h3>
+  <form onsubmit="updateStock(event)">
+    <input id="itemName" placeholder="Name" required>
+    <input type="number" id="itemQty" min="0" placeholder="Qty" required>
+    <input type="number" id="itemPrice" min="0" placeholder="Price" required>
+    <button type="submit">Save</button>
+  </form>
+
+  <h3>Inventory</h3>
+  <ul id="inventoryList"></ul>
+
+  <h3>Purchases</h3>
+  <ul id="purchaseList"></ul>
+
+  <button onclick="logout()">Logout</button>
+</section>
+
+<section id="customerPanel">
+  <h2>Customer Panel</h2>
+
+  <div id="shopClosedMessage"></div>
+
+  <form onsubmit="checkCustomerStock(event)">
+    <input id="checkItem" placeholder="Enter item name" required>
+    <button type="submit">Check</button>
+  </form>
+
+  <button onclick="viewInventoryBook()">View Inventory Book</button>
+
+  <h3>Inventory</h3>
+  <ul id="inventoryBook"></ul>
+
+  <h3>Your Purchases</h3>
+  <ul id="customerPurchases"></ul>
+
+  <button onclick="logout()">Logout</button>
+</section>
+
+</body>
+</html>
